@@ -4023,11 +4023,11 @@ function buildIcons(){
       const c=document.createElement("canvas");c.width=c.height=sz;
       const g=c.getContext("2d");
       g.fillStyle="#0b0e17";g.fillRect(0,0,sz,sz);
-      g.fillStyle="#82aaff";
       g.font="700 "+Math.round(sz*.5)+"px ui-monospace,Menlo,monospace";
       g.textAlign="center";g.textBaseline="middle";
-      g.fillText("❯",sz*.36,sz*.5);
-      g.fillRect(sz*.55,sz*.62,sz*.2,sz*.06);
+      g.fillStyle="#82aaff";g.fillText("❯",sz*.3,sz*.5);   // the mdnotes prompt…
+      g.fillStyle="#2ec4b6";g.fillText("t",sz*.62,sz*.5);  // …with a Typst "t" and cursor
+      g.fillRect(sz*.5,sz*.75,sz*.24,sz*.05);
       return c.toDataURL("image/png");
     };
     $("appleIcon").href=mk(180);
