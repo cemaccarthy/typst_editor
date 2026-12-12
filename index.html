@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <!--
-  typst editor — a Typst writing console for iPad  ·  v1.0
+  typst editor — a Typst writing console for iPad  ·  v1.1
   ─────────────────────────────────────────────────────────────
   INSTALL (GitHub Pages + iPad Home Screen):
   1. Save this file as `index.html` in a GitHub repository.
@@ -1009,7 +1009,7 @@ body.is-focus #focusExit.show{opacity:1;pointer-events:auto;}
 <div id="app" data-mode="write" class="sb-closed">
   <aside id="sidebar" aria-label="Notes and folders">
     <div class="sb-top">
-      <div class="brand"><span class="pr">❯</span>typst editor<span class="cursor">▍</span><span class="ver">v1.0</span></div>
+      <div class="brand"><span class="pr">❯</span>typst editor<span class="cursor">▍</span><span class="ver">v1.1</span></div>
       <button id="sbClose" class="ib" aria-label="Close sidebar"></button>
     </div>
     <div class="sb-tools">
@@ -1242,7 +1242,7 @@ body.is-focus #focusExit.show{opacity:1;pointer-events:auto;}
     <button class="menu-row" id="setExportPDF" type="button"><span id="setPdfIco"></span><span class="mlab">Export all notes as PDF</span></button>
     <div class="pop-div"></div>
     <button class="menu-row" id="setReset" type="button"><span id="setResetIco"></span><span class="mlab">Reset preferences</span></button>
-    <div class="pop-foot" id="setStats">typst editor v1.0 · notes stored in GitHub</div>
+    <div class="pop-foot" id="setStats">typst editor v1.1 · notes stored in GitHub</div>
   </div>
 </div>
 <div id="popNote" class="pop" hidden></div>
@@ -1551,7 +1551,7 @@ function seedData(){
   ]};
 }
 function normalizeNote(n){
-  return {id:String(n.id||uid()),file:String(n.file||""),content:String(n.content||""),created:+n.created||now(),updated:+n.updated||now(),pinned:!!n.pinned,order:Number.isFinite(+n.order)?+n.order:0,folderId:n.folderId||null,diag:n.diag&&typeof n.diag==="object"?{...n.diag}:{}};
+  return {id:String(n.id||uid()),file:String(n.file||""),content:String(n.content||""),created:+n.created||now(),updated:+n.updated||now(),pinned:!!n.pinned,order:Number.isFinite(+n.order)?+n.order:0,folderId:n.folderId||null};
 }
 function load(){
   /* Only preferences live on the device; documents live in the GitHub repository. */
@@ -1765,17 +1765,15 @@ function subtreeIds(fid){const ids=new Set([fid]);let grew=true,g=0;while(grew&&
 
 /* ---- the files the repository should contain right now ---- */
 function ghMetaText(){
-  const pinned=[],order={},times={},diagrams={};
+  const pinned=[],order={},times={};
   for(const n of notes){
     const rel=ghRel(notePath(n));
     if(n.pinned)pinned.push(rel);
-    if(n.diag&&Object.keys(n.diag).length)diagrams[rel]=Object.fromEntries(Object.keys(n.diag).sort((a,b)=>a-b).map(k=>[k,n.diag[k]]));
     order[rel]=n.order||0;
     times[rel]=[Math.round((n.created||0)/1000),Math.round((n.updated||0)/1000)];
   }
   const so=o=>Object.fromEntries(Object.keys(o).sort().map(k=>[k,o[k]]));
   const meta={app:"typst-editor",version:1,pinned:pinned.sort(),order:so(order),times:so(times)};
-  if(Object.keys(diagrams).length)meta.diagrams=so(diagrams);   /* Read-view sizes of individual diagrams */
   return JSON.stringify(meta,null,1)+"\n";
 }
 function ghDesired(){
@@ -1802,7 +1800,7 @@ function ghMetaMeaningful(text){
   const b=GH.base[ghR()+META_FILE];if(!b)return true;
   try{
     const o=JSON.parse(b.text||"{}"),n=JSON.parse(text),J=JSON.stringify;
-    return J(o.pinned)!==J(n.pinned)||J(o.order)!==J(n.order)||J(o.diagrams||{})!==J(n.diagrams||{})||Object.keys(o.times||{}).join()!==Object.keys(n.times||{}).join();
+    return J(o.pinned)!==J(n.pinned)||J(o.order)!==J(n.order)||Object.keys(o.times||{}).join()!==Object.keys(n.times||{}).join();
   }catch(e){return true;}
 }
 function ghRealDiff(){return ghDiff().filter(c=>ghKind(c.path)!=="meta"||c.del||ghMetaMeaningful(c.text));}
@@ -2033,11 +2031,10 @@ function dedupeConflicts(){
 }
 function ghApplyMeta(text){
   let m;try{m=JSON.parse(text);}catch(e){return;}
-  const pinned=new Set(Array.isArray(m.pinned)?m.pinned:[]),order=m.order||{},times=m.times||{},diagrams=m.diagrams||{};
+  const pinned=new Set(Array.isArray(m.pinned)?m.pinned:[]),order=m.order||{},times=m.times||{};
   for(const n of notes){
     const rel=ghRel(notePath(n));
     n.pinned=pinned.has(rel);
-    n.diag=diagrams[rel]&&typeof diagrams[rel]==="object"?{...diagrams[rel]}:{};
     if(Number.isFinite(+order[rel]))n.order=+order[rel];
     const t=times[rel];if(Array.isArray(t)){if(t[0])n.created=t[0]*1000;if(t[1])n.updated=t[1]*1000;}
   }
@@ -3118,7 +3115,7 @@ function flushSave(){if(saveT){clearTimeout(saveT);saveT=null;persist();}}
 function updateStats(){
   const kb=(new Blob([JSON.stringify(notes)]).size/1024).toFixed(1);
   $("storeStats").textContent=`${notes.length} notes · ${folders.length} folders · ${kb} KB`;
-  $("setStats").textContent=`typst editor v1.0 · ${notes.length} notes · ${folders.length} folders · ${kb} KB text`;
+  $("setStats").textContent=`typst editor v1.1 · ${notes.length} notes · ${folders.length} folders · ${kb} KB text`;
 }
 function updateCounts(){
   const v=ta.value,w=(v.match(/\S+/g)||[]).length;
@@ -3250,7 +3247,7 @@ function restorePos(n){
   }else{
     const target=fresh&&v.r!=null?v.r:0;
     previewPane.scrollTop=target;
-    /* images and diagrams can still be loading: hold the place until they settle, unless you scroll */
+    /* the typeset document can still be loading: hold the place until they settle, unless you scroll */
     let last=previewPane.scrollTop;
     [120,400,900].forEach(ms=>setTimeout(()=>{
       if(activeId!==n.id||ui.mode!=="read"||Math.abs(previewPane.scrollTop-last)>2)return;
