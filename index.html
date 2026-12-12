@@ -4025,9 +4025,8 @@ function buildIcons(){
       g.fillStyle="#0b0e17";g.fillRect(0,0,sz,sz);
       g.font="700 "+Math.round(sz*.5)+"px ui-monospace,Menlo,monospace";
       g.textAlign="center";g.textBaseline="middle";
-      g.fillStyle="#82aaff";g.fillText("❯",sz*.3,sz*.5);   // the mdnotes prompt…
-      g.fillStyle="#2ec4b6";g.fillText("t",sz*.62,sz*.5);  // …with a Typst "t" and cursor
-      g.fillRect(sz*.5,sz*.75,sz*.24,sz*.05);
+      g.fillStyle="#2ec4b6";g.fillText("❯",sz*.3,sz*.5);g.fillText("t",sz*.64,sz*.48);  // teal prompt and Typst "t"…
+      g.fillStyle="#82aaff";g.fillRect(sz*.53,sz*.74,sz*.22,sz*.055);                // …over the mdnotes-blue cursor
       return c.toDataURL("image/png");
     };
     $("appleIcon").href=mk(180);
