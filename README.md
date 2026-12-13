@@ -74,7 +74,8 @@ The **repository root is the Typst project root**, so absolute paths work the sa
 - **PDF export** (⌘⇧P, or the PDF button) typesets one or several notes with Typst. Settings → PDF sets paper, margins, fonts, size, colours, code style, a rule under headings and a footer. Your document's own `#set` rules take precedence.
 - Typst (the compiler, about 10 MB, plus its fonts) is downloaded from jsDelivr the **first time** you open Read view or export a PDF, then kept on the device, so later use works offline.
 - Built-in fonts: Libertinus Serif, New Computer Modern, Inria Serif, DejaVu Sans Mono and the maths fonts Typst ships with.
-- `@preview/…` packages are fetched from Typst's package registry when a document imports them (needs a connection).
+- **Packages** from [Typst Universe](https://typst.app/universe) work the same as on a computer: `#import "@preview/syntree:0.2.1": syntree`. A package is downloaded the first time a note uses it (from packages.typst.org, or from the `typst/packages` repository on GitHub if that can't be reached), along with any packages it uses, and kept on the device, so it works offline afterwards. If a download fails, the reason shows at the top of Read view; it's tried again when you're back online.
+- Packages have to match the Typst version built into the app (0.14). A package written for a different version may stop with an error from inside the package.
 
 ---
 

@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <!--
-  typst editor — a Typst writing console for iPad  ·  v1.1
+  typst editor — a Typst writing console for iPad  ·  v1.2
   ─────────────────────────────────────────────────────────────
   INSTALL (GitHub Pages + iPad Home Screen):
   1. Save this file as `index.html` in a GitHub repository.
@@ -1009,7 +1009,7 @@ body.is-focus #focusExit.show{opacity:1;pointer-events:auto;}
 <div id="app" data-mode="write" class="sb-closed">
   <aside id="sidebar" aria-label="Notes and folders">
     <div class="sb-top">
-      <div class="brand"><span class="pr">❯</span>typst editor<span class="cursor">▍</span><span class="ver">v1.1</span></div>
+      <div class="brand"><span class="pr">❯</span>typst editor<span class="cursor">▍</span><span class="ver">v1.2</span></div>
       <button id="sbClose" class="ib" aria-label="Close sidebar"></button>
     </div>
     <div class="sb-tools">
@@ -1127,7 +1127,7 @@ body.is-focus #focusExit.show{opacity:1;pointer-events:auto;}
     <dd>Each note keeps its Write/Read view, and your place for 20 min. Saves to GitHub after a pause.</dd>
     <dt>Read &amp; PDF</dt>
     <dd><b>Read</b> typesets the note with the real Typst compiler, in the theme's colours — or as pages, exactly like the PDF (Settings → Editor → Show as pages). Errors are listed on top; tap one to jump to its line.</dd>
-    <dd>The compiler is fetched once (about 12 MB) and then works offline. Notes can <code>#include</code> / <code>#import</code> each other; <code>@preview</code> packages load when online.</dd>
+    <dd>The compiler is fetched once (about 12 MB) and then works offline. Notes can <code>#include</code> / <code>#import</code> each other. Packages from Typst Universe (<code>#import "@preview/name:1.0.0"</code>) download the first time a note uses them, then work offline.</dd>
     <dt>Text</dt>
     <dd><code>*strong*</code> <b>strong</b> · <code>_emphasis_</code> <i>emphasis</i> · <code>`raw`</code> <code>raw</code> · <code>\</code> line break</dd>
     <dd><code>#underline[…]</code> <u>underline</u> · <code>#strike[…]</code> <s>strike</s> · <code>#highlight[…]</code> <mark>highlight</mark> · <code>#super[2]</code> x<sup>2</sup> · <code>#sub[2]</code> H<sub>2</sub>O</dd>
@@ -1242,7 +1242,7 @@ body.is-focus #focusExit.show{opacity:1;pointer-events:auto;}
     <button class="menu-row" id="setExportPDF" type="button"><span id="setPdfIco"></span><span class="mlab">Export all notes as PDF</span></button>
     <div class="pop-div"></div>
     <button class="menu-row" id="setReset" type="button"><span id="setResetIco"></span><span class="mlab">Reset preferences</span></button>
-    <div class="pop-foot" id="setStats">typst editor v1.1 · notes stored in GitHub</div>
+    <div class="pop-foot" id="setStats">typst editor v1.2 · notes stored in GitHub</div>
   </div>
 </div>
 <div id="popNote" class="pop" hidden></div>
@@ -2801,7 +2801,8 @@ function kickSync(){
    Every note is a file of a small virtual project whose root is the repository root, so
    #include / #import between notes, and #image("/assets/…") or any other file of the
    repository (data, bibliographies) resolve the way they would on a computer. Packages
-   (#import "@preview/…") are fetched from packages.typst.org when online. */
+   (#import "@preview/…") are downloaded from Typst Universe the first time a note uses them
+   and kept on the device (see TYPST: PACKAGES below). */
 const TYP_V="0.7.0",TYP_CDN="https://cdn.jsdelivr.net/npm/@myriaddreamin/";
 const TYP_JS=TYP_CDN+"typst.ts@"+TYP_V+"/dist/esm/contrib/all-in-one-lite.bundle.js";
 const TYP_CCW=TYP_CDN+"typst-ts-web-compiler@"+TYP_V+"/pkg/typst_ts_web_compiler_bg.wasm";
@@ -2835,11 +2836,19 @@ function typEngine(){
       ...TYP_FONT_URLS.map(u=>typFetch(u).then(step).catch(()=>{step();return null;}))]);
     const url=URL.createObjectURL(new Blob([js],{type:"text/javascript"}));
     let m;try{m=await import(url);}finally{setTimeout(()=>URL.revokeObjectURL(url),10000);}
-    const cc=m.createTypstCompiler();
-    await cc.init({getModule:()=>ccW,beforeBuild:[m.loadFonts(fonts.filter(Boolean),{assets:false}),...m.TypstSnippet.fetchPackageRegistry().provides]});
+    const build=async()=>{
+      const cc=m.createTypstCompiler();
+      await cc.init({getModule:()=>ccW,beforeBuild:[m.loadFonts(fonts.filter(Boolean),{assets:false}),
+        ...m.TypstSnippet.withAccessModel(TYP_PKG_AM).provides,...m.TypstSnippet.withPackageRegistry(TYP_PKG_REG).provides]});
+      TYP.cc=cc;TYP.mapped.clear();TYP.files.clear();TYP_PKG.inserted.clear();
+    };
+    await build();
+    /* a compiler never asks twice for a package it was told is missing, so a package that arrives
+       after that (back online) needs a fresh compiler; rare, and about a second */
+    TYP.rebuild=build;
     const rr=m.createTypstRenderer();
     await rr.init({getModule:()=>rrW});
-    TYP.cc=cc;TYP.rr=rr;TYP.mapped.clear();TYP.files.clear();
+    TYP.rr=rr;
     return TYP;
   })().catch(e=>{TYPP=null;throw e;});
   return TYPP;
@@ -2886,15 +2895,181 @@ async function typCompile(list,{pdf=false,prelude=""}={}){
   try{T=await typEngine();}
   catch(e){const x=new Error("Typst couldn't be loaded — it needs an internet connection the first time it's used");x.load=true;x.cause=e;throw x;}
   const run=async()=>{
-    typSyncNotes(T);
-    for(const n of list)await typFilesFor(T,n);
     const main=prelude+"\n"+list.map(n=>"#include "+typStr("/"+notePath(n))).join("\n#pagebreak(weak: true)\n")+"\n";
-    T.cc.addSource(TYP_MAIN,main);
-    const res=await T.cc.compile({mainFilePath:TYP_MAIN,format:pdf?1:0,diagnostics:"full"});
-    return{result:res&&res.result,diagnostics:(res&&res.diagnostics)||[]};
+    /* packages the notes name, and the packages those import, are fetched before compiling; one
+       that only shows up while compiling (say, in an included note) is fetched and the note compiled again */
+    const used=new Set(typPkgScan(list.map(n=>n.content)));
+    await typPkgFetchAll([...used]);
+    let res;
+    for(let round=0;;round++){
+      if(TYP_PKG.stale){TYP_PKG.stale=false;await T.rebuild();}
+      typSyncNotes(T);
+      for(const n of list)await typFilesFor(T,n);
+      T.cc.addSource(TYP_MAIN,main);
+      TYP_PKG.missed.clear();
+      res=await T.cc.compile({mainFilePath:TYP_MAIN,format:pdf?1:0,diagnostics:"full"});
+      for(const k of TYP_PKG.missed)used.add(k);
+      const want=[...TYP_PKG.missed].filter(k=>!TYP_PKG.have.has(k)&&!typPkgFailedRecently(k));
+      if(!want.length||round>=6)break;
+      await typPkgFetchAll(want);
+      if(!want.some(k=>TYP_PKG.have.has(k)))break;
+    }
+    const diagnostics=[...typPkgDiags(used),...((res&&res.diagnostics)||[])];
+    return{result:res&&res.result,diagnostics};
   };
   const p=T.queue.then(run,run);T.queue=p.catch(()=>{});
   return p;
+}
+/* ============================== TYPST: PACKAGES ==============================
+   #import "@preview/name:1.2.3" works like it does on a computer. The first time a package is
+   used it's downloaded from packages.typst.org (Typst Universe), or, failing that, from the
+   typst/packages repository on GitHub, and stored on this device: package versions never change,
+   so after that it works offline. Downloads happen before compiling, never during, so the app
+   doesn't freeze while a package arrives. */
+const TYP_PKG_CACHE="typedit-packages";
+const TYP_PKG_RX=/@preview\/([a-z0-9][a-z0-9_-]*):(\d+\.\d+\.\d+)/g;
+const TYP_PKG={have:new Map(),missed:new Set(),failed:new Map(),inserted:new Set(),loading:new Map(),onStatus:null,refused:new Set(),stale:false};
+/* the compiler reads package files from here */
+const TYP_PKG_AM={
+  t:new Map(),d:new Map(),
+  insertFile(p,data,mt){this.t.set(p,mt);this.d.set(p,data);},
+  removeFile(p){this.t.delete(p);this.d.delete(p);},
+  getMTime(p){return this.t.get(p);},
+  isFile(){return true;},
+  getRealPath(p){return p;},
+  readAll(p){return this.d.get(p);}
+};
+/* …and asks here where a package lives; it answers only from what's already downloaded */
+const TYP_PKG_REG={
+  resolve(spec,ctx){
+    if(!spec||spec.namespace!=="preview")return undefined;
+    const k=spec.name+":"+spec.version,dir=`/@memory/fetch/packages/preview/${spec.name}/${spec.version}`;
+    if(TYP_PKG.inserted.has(k))return dir;
+    const pkg=TYP_PKG.have.get(k);
+    if(!pkg){TYP_PKG.missed.add(k);TYP_PKG.refused.add(k);return undefined;}
+    const t=new Date(1000);
+    if(pkg.gz)ctx.untar(pkg.gz,(path,data,mt)=>TYP_PKG_AM.insertFile(dir+"/"+path,data,new Date(mt||1000)));
+    else for(const[path,data]of pkg.files)TYP_PKG_AM.insertFile(dir+"/"+path,data,t);
+    TYP_PKG.inserted.add(k);
+    return dir;
+  }
+};
+function typPkgScan(texts){
+  const out=new Set();
+  for(const t of texts)for(const m of String(t).matchAll(TYP_PKG_RX))out.add(m[1]+":"+m[2]);
+  return[...out];
+}
+/* a failed download is tried again after a while, or as soon as the device is back online */
+const typPkgFailedRecently=k=>{const f=TYP_PKG.failed.get(k);return!!f&&Date.now()-f.at<45000;};
+addEventListener("online",()=>TYP_PKG.failed.clear());
+function typPkgDiags(used){
+  const out=[];
+  for(const[k,f]of TYP_PKG.failed)if(used.has(k))out.push({path:"",range:"",severity:"error",
+    message:`Couldn't download the package @preview/${k}: ${f.why}`});
+  return out;
+}
+/* files of a package fetched from GitHub are kept as one blob: [4-byte index length][JSON index][bytes] */
+function typPkgPack(files){
+  const idx=JSON.stringify(files.map(([p,d])=>[p,d.length])),head=new TextEncoder().encode(idx);
+  const out=new Uint8Array(4+head.length+files.reduce((a,[,d])=>a+d.length,0));
+  new DataView(out.buffer).setUint32(0,head.length);out.set(head,4);
+  let o=4+head.length;for(const[,d]of files){out.set(d,o);o+=d.length;}
+  return out;
+}
+function typPkgUnpack(buf){
+  const n=new DataView(buf.buffer,buf.byteOffset).getUint32(0);
+  const idx=JSON.parse(new TextDecoder().decode(buf.subarray(4,4+n)));
+  let o=4+n;return idx.map(([p,len])=>{const d=buf.slice(o,o+len);o+=len;return[p,d];});
+}
+async function typGunzip(u8){
+  const ds=new DecompressionStream("gzip");
+  return new Uint8Array(await new Response(new Blob([u8]).stream().pipeThrough(ds)).arrayBuffer());
+}
+function typUntar(tar){
+  const out=[],dec=new TextDecoder();
+  const str=(o,n)=>dec.decode(tar.subarray(o,o+n)).replace(/\0[\s\S]*$/,"");
+  for(let o=0;o+512<=tar.length;){
+    const name=str(o,100);if(!name)break;
+    const size=parseInt(str(o+124,12).trim()||"0",8)||0,type=str(o+156,1),prefix=str(o+345,155);
+    if(type==="0"||type==="")out.push([(prefix?prefix+"/":"")+name,tar.subarray(o+512,o+512+size)]);
+    o+=512+Math.ceil(size/512)*512;
+  }
+  return out;
+}
+async function typPkgDeps(pkg){
+  try{
+    const files=pkg.files||typUntar(await typGunzip(pkg.gz));
+    const dec=new TextDecoder();
+    return typPkgScan(files.filter(([p])=>/\.typ$/.test(p)).map(([,d])=>dec.decode(d)));
+  }catch(_){return[];}   /* no gzip in this browser: the compile-and-retry path still finds them */
+}
+async function typPkgFromGitHub(name,ver){
+  const base=`packages/preview/${name}/${ver}`;
+  const r=await fetch(`https://api.github.com/repos/typst/packages/git/trees/main:${base}?recursive=1`,{headers:{Accept:"application/vnd.github+json"}});
+  if(r.status===404)throw Object.assign(new Error("there's no such package or version on Typst Universe"),{gone:true});
+  if(!r.ok)throw new Error("GitHub answered "+r.status);
+  const blobs=((await r.json()).tree||[]).filter(e=>e.type==="blob");
+  if(!blobs.length)throw Object.assign(new Error("there's no such package or version on Typst Universe"),{gone:true});
+  const files=await Promise.all(blobs.map(async e=>{
+    const f=await fetch(`https://raw.githubusercontent.com/typst/packages/main/${base}/${e.path.split("/").map(encodeURIComponent).join("/")}`);
+    if(!f.ok)throw new Error("GitHub answered "+f.status+" for "+e.path);
+    return[e.path,new Uint8Array(await f.arrayBuffer())];
+  }));
+  return files;
+}
+async function typPkgLoad(k){
+  if(TYP_PKG.have.has(k))return;
+  const[name,ver]=k.split(":"),url=`https://packages.typst.org/preview/${name}-${ver}.tar.gz`,alt=url.replace(/\.tar\.gz$/,".files");
+  let c=null;try{if(window.caches)c=await caches.open(TYP_PKG_CACHE);}catch(_){}
+  if(c){
+    try{
+      let hit=await c.match(url);
+      if(hit){TYP_PKG.have.set(k,{gz:new Uint8Array(await hit.arrayBuffer())});return;}
+      hit=await c.match(alt);
+      if(hit){TYP_PKG.have.set(k,{files:typPkgUnpack(new Uint8Array(await hit.arrayBuffer()))});return;}
+    }catch(_){}
+  }
+  if(navigator.onLine===false)throw new Error("this device is offline (it's downloaded once, then kept)");
+  try{TYP_PKG.onStatus&&TYP_PKG.onStatus("downloading @preview/"+k+"…");}catch(_){}
+  let first;
+  try{
+    const r=await fetch(url);
+    if(r.ok){
+      const gz=new Uint8Array(await r.arrayBuffer());
+      if(c){try{await c.put(url,new Response(gz.slice(0),{headers:{"content-type":"application/gzip"}}));}catch(_){}}
+      TYP_PKG.have.set(k,{gz});return;
+    }
+    first=r.status===404?Object.assign(new Error("there's no such package or version on Typst Universe"),{gone:true}):new Error("packages.typst.org answered "+r.status);
+  }catch(e){first=e;}
+  /* not reachable (or blocked): the same files are published in the typst/packages repository */
+  try{
+    const files=await typPkgFromGitHub(name,ver);
+    if(c){try{await c.put(alt,new Response(typPkgPack(files),{headers:{"content-type":"application/octet-stream"}}));}catch(_){}}
+    TYP_PKG.have.set(k,{files});
+  }catch(e){
+    throw first&&first.gone?first:(e.gone?e:new Error("it couldn't be reached — check the internet connection"));
+  }
+}
+function typPkgGet(k){
+  if(TYP_PKG.have.has(k)||typPkgFailedRecently(k))return Promise.resolve();
+  if(!TYP_PKG.loading.has(k))TYP_PKG.loading.set(k,typPkgLoad(k)
+    .then(async()=>{
+      TYP_PKG.failed.delete(k);
+      if(TYP_PKG.refused.delete(k))TYP_PKG.stale=true;
+      const p=TYP_PKG.have.get(k);if(p&&!p.deps)p.deps=await typPkgDeps(p);
+    },e=>TYP_PKG.failed.set(k,{at:Date.now(),why:e&&e.message||String(e)}))
+    .finally(()=>TYP_PKG.loading.delete(k)));
+  return TYP_PKG.loading.get(k);
+}
+/* fetch packages and, level by level, the packages they import */
+async function typPkgFetchAll(keys){
+  const seen=new Set(keys);let todo=[...seen];
+  while(todo.length){
+    await Promise.all(todo.map(typPkgGet));
+    const next=[];
+    for(const k of todo)for(const d of((TYP_PKG.have.get(k)||{}).deps||[]))if(!seen.has(d)){seen.add(d);next.push(d);}
+    todo=next;
+  }
 }
 async function typSvg(vec){
   const rr=TYP.rr;
@@ -2984,6 +3159,7 @@ function renderPreview(){
     preview.innerHTML=`<div class="typ-wait">${typReady()?"typesetting…":"loading Typst…"}</div>`;
   }
   TYP.progress=f=>{const w=preview.querySelector(".typ-wait");if(w)w.textContent=`loading Typst… ${Math.round(f*100)}%`;};
+  TYP_PKG.onStatus=t=>{const w=preview.querySelector(".typ-wait");if(w)w.textContent=t;else if(ui.mode==="read")toast(t.replace(/…$/,"")+" …",{icon:IC.dl,dur:1800});};
   typRender(n,seq);
 }
 const renderPreviewSoon=debounce(()=>{if(ui.mode==="read"&&activeNote())renderPreview();},250);
@@ -3002,7 +3178,7 @@ async function typRender(n,seq){
   if(seq!==RENDER_SEQ||activeId!==n.id)return;
   const ds=typDiags(res,n),errs=ds.filter(d=>d.err),warns=ds.filter(d=>!d.err);
   const st=previewPane.scrollTop;
-  const box=d=>`<button class="typ-diag${d.err?"":" warn"}" type="button" data-line="${d.own?d.line:""}" data-col="${d.col}">${d.err?IC.warn:IC.info}<span><b>${d.where?esc(d.where)+" · ":""}${d.line?"line "+d.line:""}</b> ${esc(d.msg)}</span></button>`;
+  const box=d=>`<button class="typ-diag${d.err?"":" warn"}" type="button" data-line="${d.own?d.line:""}" data-col="${d.col}">${d.err?IC.warn:IC.info}<span>${d.where||d.line?`<b>${d.where?esc(d.where)+(d.line?" · ":""):""}${d.line?"line "+d.line:""}</b> `:""}${esc(d.msg)}</span></button>`;
   const list=errs.length?errs:warns;
   const diagHtml=list.length?`<div class="typ-diags${errs.length?"":" warn"}">${list.slice(0,8).map(box).join("")}${list.length>8?`<div class="typ-more">+ ${list.length-8} more</div>`:""}</div>`:"";
   let doc=preview.querySelector(".typ-doc");
@@ -3115,7 +3291,7 @@ function flushSave(){if(saveT){clearTimeout(saveT);saveT=null;persist();}}
 function updateStats(){
   const kb=(new Blob([JSON.stringify(notes)]).size/1024).toFixed(1);
   $("storeStats").textContent=`${notes.length} notes · ${folders.length} folders · ${kb} KB`;
-  $("setStats").textContent=`typst editor v1.1 · ${notes.length} notes · ${folders.length} folders · ${kb} KB text`;
+  $("setStats").textContent=`typst editor v1.2 · ${notes.length} notes · ${folders.length} folders · ${kb} KB text`;
 }
 function updateCounts(){
   const v=ta.value,w=(v.match(/\S+/g)||[]).length;
@@ -4356,7 +4532,7 @@ async function init(){
   renderList(true);
   updateStats();
   /* automated tests only (index.html#typ-test): a handle on the app's internals */
-  if(location.hash==="#typ-test")window.__typ={get sfxLog(){return SFX_LOG;},get notes(){return notes;},get folders(){return folders;},get ghCfg(){return ghCfg;},get prefs(){return prefs;},ui,GH,
+  if(location.hash==="#typ-test")window.__typ={get sfxLog(){return SFX_LOG;},get notes(){return notes;},get folders(){return folders;},get ghCfg(){return ghCfg;},get prefs(){return prefs;},ui,GH,TYP_PKG,
     notePath,folderDir,openNote,newNote,ghSync,persist,setMode,insertImages,syncSetTab,openPop,renderList,popSettings,$,typCompile,typLines,printPrelude,screenPrelude,exportPDF,runCmd,get TYP(){return TYP;}};
   /* A fresh launch shows the link screen; returning to a running app reconnects silently */
   let warm=null;try{warm=sessionStorage.getItem(GH_SESSION);}catch(e){}
