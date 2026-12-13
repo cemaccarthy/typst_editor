@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <!--
-  typst editor — a Typst writing console for iPad  ·  v1.2
+  typst editor — a Typst writing console for iPad  ·  v1.3
   ─────────────────────────────────────────────────────────────
   INSTALL (GitHub Pages + iPad Home Screen):
   1. Save this file as `index.html` in a GitHub repository.
@@ -1009,7 +1009,7 @@ body.is-focus #focusExit.show{opacity:1;pointer-events:auto;}
 <div id="app" data-mode="write" class="sb-closed">
   <aside id="sidebar" aria-label="Notes and folders">
     <div class="sb-top">
-      <div class="brand"><span class="pr">❯</span>typst editor<span class="cursor">▍</span><span class="ver">v1.2</span></div>
+      <div class="brand"><span class="pr">❯</span>typst editor<span class="cursor">▍</span><span class="ver">v1.3</span></div>
       <button id="sbClose" class="ib" aria-label="Close sidebar"></button>
     </div>
     <div class="sb-tools">
@@ -1127,7 +1127,7 @@ body.is-focus #focusExit.show{opacity:1;pointer-events:auto;}
     <dd>Each note keeps its Write/Read view, and your place for 20 min. Saves to GitHub after a pause.</dd>
     <dt>Read &amp; PDF</dt>
     <dd><b>Read</b> typesets the note with the real Typst compiler, in the theme's colours — or as pages, exactly like the PDF (Settings → Editor → Show as pages). Errors are listed on top; tap one to jump to its line.</dd>
-    <dd>The compiler is fetched once (about 12 MB) and then works offline. Notes can <code>#include</code> / <code>#import</code> each other. Packages from Typst Universe (<code>#import "@preview/name:1.0.0"</code>) download the first time a note uses them, then work offline.</dd>
+    <dd>The compiler is fetched once (about 12 MB) and then works offline. Notes can <code>#include</code> / <code>#import</code> each other. Packages from Typst Universe (<code>#import "@preview/name:1.0.0"</code>) download the first time a note uses them, then work offline. Any Google Font works too — <code>#set text(font: "Roboto")</code> — downloaded the first time it's used.</dd>
     <dt>Text</dt>
     <dd><code>*strong*</code> <b>strong</b> · <code>_emphasis_</code> <i>emphasis</i> · <code>`raw`</code> <code>raw</code> · <code>\</code> line break</dd>
     <dd><code>#underline[…]</code> <u>underline</u> · <code>#strike[…]</code> <s>strike</s> · <code>#highlight[…]</code> <mark>highlight</mark> · <code>#super[2]</code> x<sup>2</sup> · <code>#sub[2]</code> H<sub>2</sub>O</dd>
@@ -1242,7 +1242,7 @@ body.is-focus #focusExit.show{opacity:1;pointer-events:auto;}
     <button class="menu-row" id="setExportPDF" type="button"><span id="setPdfIco"></span><span class="mlab">Export all notes as PDF</span></button>
     <div class="pop-div"></div>
     <button class="menu-row" id="setReset" type="button"><span id="setResetIco"></span><span class="mlab">Reset preferences</span></button>
-    <div class="pop-foot" id="setStats">typst editor v1.2 · notes stored in GitHub</div>
+    <div class="pop-foot" id="setStats">typst editor v1.3 · notes stored in GitHub</div>
   </div>
 </div>
 <div id="popNote" class="pop" hidden></div>
@@ -2819,11 +2819,11 @@ const TYP_CACHE="typedit-typst-"+TYP_V,TYP_MAIN="/.typst-editor/main.typ";
 const TYP={cc:null,rr:null,queue:Promise.resolve(),mapped:new Map(),files:new Set(),progress:null};
 let TYPP=null;
 /* cache first, so the compiler and its fonts keep working offline once fetched */
-async function typFetch(url){
-  let c=null;try{if(window.caches)c=await caches.open(TYP_CACHE);}catch(_){}
+async function typFetch(url,cache=TYP_CACHE){
+  let c=null;try{if(window.caches)c=await caches.open(cache);}catch(_){}
   if(c){try{const hit=await c.match(url);if(hit)return new Uint8Array(await hit.arrayBuffer());}catch(_){}}
   const r=await fetch(url);
-  if(!r.ok)throw new Error("HTTP "+r.status+" for "+url.split("/").pop());
+  if(!r.ok)throw Object.assign(new Error("HTTP "+r.status+" for "+url.split("/").pop()),{status:r.status});
   const buf=await r.arrayBuffer();
   if(c){try{await c.put(url,new Response(buf.slice(0),{headers:{"content-type":r.headers.get("content-type")||"application/octet-stream"}}));}catch(_){}}
   return new Uint8Array(buf);
@@ -2838,13 +2838,14 @@ function typEngine(){
     let m;try{m=await import(url);}finally{setTimeout(()=>URL.revokeObjectURL(url),10000);}
     const build=async()=>{
       const cc=m.createTypstCompiler();
-      await cc.init({getModule:()=>ccW,beforeBuild:[m.loadFonts(fonts.filter(Boolean),{assets:false}),
+      const extra=[...TYP_GF.files.values()];
+      await cc.init({getModule:()=>ccW,beforeBuild:[m.loadFonts([...fonts.filter(Boolean),...extra],{assets:false}),
         ...m.TypstSnippet.withAccessModel(TYP_PKG_AM).provides,...m.TypstSnippet.withPackageRegistry(TYP_PKG_REG).provides]});
-      TYP.cc=cc;TYP.mapped.clear();TYP.files.clear();TYP_PKG.inserted.clear();
+      TYP.cc=cc;TYP.mapped.clear();TYP.files.clear();TYP_PKG.inserted.clear();TYP_GF.built=extra.length;
     };
     await build();
-    /* a compiler never asks twice for a package it was told is missing, so a package that arrives
-       after that (back online) needs a fresh compiler; rare, and about a second */
+    /* a compiler never asks twice for a package it was told is missing, and takes its fonts only
+       when it's built, so a late package or a newly downloaded font needs a fresh one (about a second) */
     TYP.rebuild=build;
     const rr=m.createTypstRenderer();
     await rr.init({getModule:()=>rrW});
@@ -2887,6 +2888,7 @@ async function typFilesFor(T,n){
       if(d){T.cc.mapShadow("/"+p,dataUrlBytes(d));T.files.add(p);}
     }
   }
+  return[...seen].map(id=>notes.find(x=>x.id===id)).filter(Boolean);
 }
 /* compile one note, or several one after another (PDF of a selection) */
 async function typCompile(list,{pdf=false,prelude=""}={}){
@@ -2901,10 +2903,19 @@ async function typCompile(list,{pdf=false,prelude=""}={}){
     const used=new Set(typPkgScan(list.map(n=>n.content)));
     await typPkgFetchAll([...used]);
     let res;
+    const fontsUsed=new Set();
     for(let round=0;;round++){
-      if(TYP_PKG.stale){TYP_PKG.stale=false;await T.rebuild();}
+      if(TYP_PKG.stale||TYP_GF.files.size!==TYP_GF.built){TYP_PKG.stale=false;await T.rebuild();}
       typSyncNotes(T);
-      for(const n of list)await typFilesFor(T,n);
+      const usedNotes=[];
+      for(const n of list)usedNotes.push(...await typFilesFor(T,n));
+      /* Google Fonts the notes name: download any that are new, then build a compiler that has them */
+      if(round===0){
+        const want=typGfScan(usedNotes.map(x=>x.content));
+        for(const f of want.fams)fontsUsed.add(f.toLowerCase());
+        await typGfEnsure(want);
+        if(TYP_GF.files.size!==TYP_GF.built)continue;
+      }
       T.cc.addSource(TYP_MAIN,main);
       TYP_PKG.missed.clear();
       res=await T.cc.compile({mainFilePath:TYP_MAIN,format:pdf?1:0,diagnostics:"full"});
@@ -2914,12 +2925,92 @@ async function typCompile(list,{pdf=false,prelude=""}={}){
       await typPkgFetchAll(want);
       if(!want.some(k=>TYP_PKG.have.has(k)))break;
     }
-    const diagnostics=[...typPkgDiags(used),...((res&&res.diagnostics)||[])];
+    const diagnostics=[...typPkgDiags(used),...typGfDiags(fontsUsed),...((res&&res.diagnostics)||[])];
     return{result:res&&res.result,diagnostics};
   };
   const p=T.queue.then(run,run);T.queue=p.catch(()=>{});
   return p;
 }
+/* ============================== TYPST: GOOGLE FONTS ==============================
+   Any Google Font can be named in a note, as on a computer that has it installed:
+   #set text(font: "Roboto") or font: ("EB Garamond", "Noto Serif"). The first time a family is
+   used its TTF files are downloaded from Fontsource (which republishes every Google Font) through
+   jsDelivr, and kept on the device. To keep that small, only what the notes need is fetched: regular
+   and bold plus any weight they name, upright and italic, in the Latin character sets plus Greek,
+   Cyrillic or Vietnamese when the text uses them. */
+const TYP_GF_CACHE="typedit-fonts";
+const TYP_GF_META="https://cdn.jsdelivr.net/npm/@fontsource/",TYP_GF_FILES="https://cdn.jsdelivr.net/fontsource/fonts/";
+const TYP_GF={meta:new Map(),files:new Map(),failed:new Map(),built:0,loading:new Map()};
+/* already in the app: never looked up */
+const TYP_BUILTIN_FONTS=new Set(["libertinus serif","new computer modern","new computer modern math","new computer modern mono",
+  "newcomputermodern","inria serif","dejavu sans mono"]);
+const TYP_WEIGHTS={thin:100,extralight:200,light:300,regular:400,medium:500,semibold:600,bold:700,extrabold:800,black:900};
+function typGfScan(texts){
+  const fams=new Set(),weights=new Set([400,700]),subsets=new Set(["latin","latin-ext"]);
+  for(const raw of texts){
+    const t=String(raw);
+    for(const m of t.matchAll(/\bfont\s*:\s*(\((?:[^()"]|"(?:\\.|[^"\\])*")*\)|"(?:\\.|[^"\\])*")/g))
+      for(const q of m[1].matchAll(/"((?:\\.|[^"\\])*)"/g)){
+        const f=q[1].replace(/\\(.)/g,"$1").trim();
+        if(f&&f.length<60&&!TYP_BUILTIN_FONTS.has(f.toLowerCase()))fams.add(f);
+      }
+    for(const m of t.matchAll(/\bweight\s*:\s*(?:(\d{3})|"([a-z]+)")/g)){const w=m[1]?+m[1]:TYP_WEIGHTS[m[2]];if(w)weights.add(w);}
+    if(/[\u0370-\u03ff\u1f00-\u1fff]/.test(t))subsets.add("greek").add("greek-ext");
+    if(/[\u0400-\u052f]/.test(t))subsets.add("cyrillic").add("cyrillic-ext");
+    if(/[\u1ea0-\u1ef9\u01a0\u01a1\u01af\u01b0]/.test(t))subsets.add("vietnamese");
+  }
+  return{fams:[...fams],weights:[...weights],subsets:[...subsets]};
+}
+const typGfId=f=>f.toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"");
+async function typGfMeta(fam){
+  const id=typGfId(fam);
+  if(TYP_GF.meta.has(id))return TYP_GF.meta.get(id);
+  let m;
+  try{m=JSON.parse(new TextDecoder().decode(await typFetch(TYP_GF_META+id+"/metadata.json",TYP_GF_CACHE)));}
+  catch(e){
+    if(e&&(e.status===404||e instanceof SyntaxError))throw Object.assign(new Error(`“${fam}” isn't a Google Font or one of the fonts built into the app`),{gone:true});
+    throw new Error(`the Google Font “${fam}” couldn't be downloaded — check the internet connection`);
+  }
+  TYP_GF.meta.set(id,m);return m;
+}
+/* the files to fetch for a family: nearest available weights, every style, the character sets in use */
+function typGfFiles(m,want){
+  const ws=(m.weights||[400]).map(Number),out=[];
+  const near=w=>ws.reduce((a,b)=>Math.abs(b-w)<Math.abs(a-w)?b:a,ws[0]);
+  const weights=[...new Set(want.weights.map(near))];
+  let subs=(m.subsets||[]).filter(x=>want.subsets.includes(x));
+  if(!subs.length)subs=[m.defSubset||(m.subsets||["latin"])[0]];
+  for(const sub of subs)for(const w of weights)for(const st of(m.styles||["normal"]))
+    out.push(`${TYP_GF_FILES}${m.id}@latest/${sub}-${w}-${st}.ttf`);
+  return out;
+}
+async function typGfEnsure(want){
+  if(!want.fams.length)return;
+  await Promise.all(want.fams.map(async fam=>{
+    const key=fam.toLowerCase(),f=TYP_GF.failed.get(key);
+    if(f&&(f.gone||Date.now()-f.at<45000))return;
+    try{
+      if(!TYP_GF.meta.has(typGfId(fam)))try{TYP_PKG.onStatus&&TYP_PKG.onStatus(`downloading the font ${fam}…`);}catch(_){}
+      const urls=typGfFiles(await typGfMeta(fam),want).filter(u=>!TYP_GF.files.has(u));
+      if(urls.length)try{TYP_PKG.onStatus&&TYP_PKG.onStatus(`downloading the font ${fam}…`);}catch(_){}
+      let got=0;
+      await Promise.all(urls.map(u=>{
+        if(!TYP_GF.loading.has(u))TYP_GF.loading.set(u,typFetch(u,TYP_GF_CACHE).then(b=>{TYP_GF.files.set(u,b);},()=>{}).finally(()=>TYP_GF.loading.delete(u)));
+        return TYP_GF.loading.get(u).then(()=>{if(TYP_GF.files.has(u))got++;});
+      }));
+      if(urls.length&&!got&&!typGfFiles(TYP_GF.meta.get(typGfId(fam)),want).some(u=>TYP_GF.files.has(u)))
+        throw new Error(`the Google Font “${fam}” couldn't be downloaded — check the internet connection`);
+      TYP_GF.failed.delete(key);
+    }catch(e){TYP_GF.failed.set(key,{at:Date.now(),why:e.message||String(e),gone:!!e.gone});}
+  }));
+}
+addEventListener("online",()=>{for(const[k,f]of TYP_GF.failed)if(!f.gone)TYP_GF.failed.delete(k);});
+function typGfDiags(used){
+  const out=[];
+  for(const[k,f]of TYP_GF.failed)if(used.has(k))out.push({path:"",range:"",severity:"warning",message:f.why});
+  return out;
+}
+
 /* ============================== TYPST: PACKAGES ==============================
    #import "@preview/name:1.2.3" works like it does on a computer. The first time a package is
    used it's downloaded from packages.typst.org (Typst Universe), or, failing that, from the
@@ -3291,7 +3382,7 @@ function flushSave(){if(saveT){clearTimeout(saveT);saveT=null;persist();}}
 function updateStats(){
   const kb=(new Blob([JSON.stringify(notes)]).size/1024).toFixed(1);
   $("storeStats").textContent=`${notes.length} notes · ${folders.length} folders · ${kb} KB`;
-  $("setStats").textContent=`typst editor v1.2 · ${notes.length} notes · ${folders.length} folders · ${kb} KB text`;
+  $("setStats").textContent=`typst editor v1.3 · ${notes.length} notes · ${folders.length} folders · ${kb} KB text`;
 }
 function updateCounts(){
   const v=ta.value,w=(v.match(/\S+/g)||[]).length;
