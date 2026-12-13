@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <!--
-  typst editor — a Typst writing console for iPad  ·  v1.3
+  typst editor — a Typst writing console for iPad  ·  v1.4
   ─────────────────────────────────────────────────────────────
   INSTALL (GitHub Pages + iPad Home Screen):
   1. Save this file as `index.html` in a GitHub repository.
@@ -1009,7 +1009,7 @@ body.is-focus #focusExit.show{opacity:1;pointer-events:auto;}
 <div id="app" data-mode="write" class="sb-closed">
   <aside id="sidebar" aria-label="Notes and folders">
     <div class="sb-top">
-      <div class="brand"><span class="pr">❯</span>typst editor<span class="cursor">▍</span><span class="ver">v1.3</span></div>
+      <div class="brand"><span class="pr">❯</span>typst editor<span class="cursor">▍</span><span class="ver">v1.4</span></div>
       <button id="sbClose" class="ib" aria-label="Close sidebar"></button>
     </div>
     <div class="sb-tools">
@@ -1242,7 +1242,7 @@ body.is-focus #focusExit.show{opacity:1;pointer-events:auto;}
     <button class="menu-row" id="setExportPDF" type="button"><span id="setPdfIco"></span><span class="mlab">Export all notes as PDF</span></button>
     <div class="pop-div"></div>
     <button class="menu-row" id="setReset" type="button"><span id="setResetIco"></span><span class="mlab">Reset preferences</span></button>
-    <div class="pop-foot" id="setStats">typst editor v1.3 · notes stored in GitHub</div>
+    <div class="pop-foot" id="setStats">typst editor v1.4 · notes stored in GitHub</div>
   </div>
 </div>
 <div id="popNote" class="pop" hidden></div>
@@ -2803,7 +2803,7 @@ function kickSync(){
    repository (data, bibliographies) resolve the way they would on a computer. Packages
    (#import "@preview/…") are downloaded from Typst Universe the first time a note uses them
    and kept on the device (see TYPST: PACKAGES below). */
-const TYP_V="0.7.0",TYP_CDN="https://cdn.jsdelivr.net/npm/@myriaddreamin/";
+const TYP_V="0.8.0-rc4",TYP_CDN="https://cdn.jsdelivr.net/npm/@myriaddreamin/";
 const TYP_JS=TYP_CDN+"typst.ts@"+TYP_V+"/dist/esm/contrib/all-in-one-lite.bundle.js";
 const TYP_CCW=TYP_CDN+"typst-ts-web-compiler@"+TYP_V+"/pkg/typst_ts_web_compiler_bg.wasm";
 const TYP_RRW=TYP_CDN+"typst-ts-renderer@"+TYP_V+"/pkg/typst_ts_renderer_bg.wasm";
@@ -2850,6 +2850,8 @@ function typEngine(){
     const rr=m.createTypstRenderer();
     await rr.init({getModule:()=>rrW});
     TYP.rr=rr;
+    /* the files of an earlier Typst version are no longer needed */
+    try{for(const k of await caches.keys())if(k.startsWith("typedit-typst-")&&k!==TYP_CACHE)caches.delete(k);}catch(_){}
     return TYP;
   })().catch(e=>{TYPP=null;throw e;});
   return TYPP;
@@ -2891,13 +2893,13 @@ async function typFilesFor(T,n){
   return[...seen].map(id=>notes.find(x=>x.id===id)).filter(Boolean);
 }
 /* compile one note, or several one after another (PDF of a selection) */
-async function typCompile(list,{pdf=false,prelude=""}={}){
+async function typCompile(list,{pdf=false,prelude="",endMark=false}={}){
   if(!Array.isArray(list))list=[list];
   let T;
   try{T=await typEngine();}
   catch(e){const x=new Error("Typst couldn't be loaded — it needs an internet connection the first time it's used");x.load=true;x.cause=e;throw x;}
   const run=async()=>{
-    const main=prelude+"\n"+list.map(n=>"#include "+typStr("/"+notePath(n))).join("\n#pagebreak(weak: true)\n")+"\n";
+    const main=prelude+"\n"+list.map(n=>"#include "+typStr("/"+notePath(n))).join("\n#pagebreak(weak: true)\n")+"\n"+(endMark?TYP_END_MARK:"");
     /* packages the notes name, and the packages those import, are fetched before compiling; one
        that only shows up while compiling (say, in an included note) is fetched and the note compiled again */
     const used=new Set(typPkgScan(list.map(n=>n.content)));
@@ -3215,13 +3217,18 @@ function printPrelude(list){
   return out.join("\n")+"\n";
 }
 /* Read view in the app's own colours: one long page as wide as the view, in the theme's text colour */
-function screenPrelude(){
+/* Read view flows as one sheet whose height fits the content (height: auto). A document that needs
+   to know the page's height (an arrow drawn across a syntax tree with larrow, anything else drawn with
+   page.height) can't be typeset that way, so it's typeset again on a very tall sheet with a tiny
+   mark at its end, and the picture is trimmed at the mark. */
+const TYP_TALL=14400,TYP_END_MARK="\n\n#place(box(width: 1pt, height: 1pt, fill: rgb(254, 1, 253)))\n";
+function screenPrelude({tall=false}={}){
   if(prefs.readPages)return printPrelude([activeNote()].filter(Boolean));
   const cs=getComputedStyle(document.documentElement),c=k=>typRgb(cs.getPropertyValue(k));
   const w=Math.max(220,Math.round(preview.clientWidth||previewPane.clientWidth||700));
   const dark=document.documentElement.dataset.group!=="light";
   const out=[
-    `#set page(width: ${w}pt, height: auto, margin: (x: 0pt, top: 2pt, bottom: 16pt), fill: none)`,
+    `#set page(width: ${w}pt, height: ${tall?TYP_TALL+"pt":"auto"}, margin: (x: 0pt, top: 2pt, bottom: 16pt), fill: none)`,
     `#set text(fill: ${c("--text")}, size: ${+prefs.fontSize||15}pt)`,
     `#show link: set text(fill: ${c("--accent")})`,
     `#show link: underline.with(stroke: 0.5pt + ${c("--muted")}, offset: 2.5pt)`,
@@ -3255,10 +3262,16 @@ function renderPreview(){
 }
 const renderPreviewSoon=debounce(()=>{if(ui.mode==="read"&&activeNote())renderPreview();},250);
 async function typRender(n,seq){
-  let res,svg=null;
+  let res,svg=null,tall=false;
   try{
     res=await typCompile(n,{prelude:screenPrelude()});
     if(seq!==RENDER_SEQ)return;
+    const nErr=r=>(r.diagnostics||[]).filter(d=>d.severity!=="warning").length;
+    if(!prefs.readPages&&nErr(res)){
+      const again=await typCompile(n,{prelude:screenPrelude({tall:true}),endMark:true});
+      if(seq!==RENDER_SEQ)return;
+      if(again.result&&nErr(again)<nErr(res)){res=again;tall=true;}
+    }
     if(res.result)svg=await typSvg(res.result);
   }catch(e){
     if(seq!==RENDER_SEQ)return;
@@ -3276,15 +3289,31 @@ async function typRender(n,seq){
   if(svg){
     const holder=document.createElement("div");
     holder.className="typ-doc "+(prefs.readPages?"pages":"flow");
+    /* black ink (drawing packages such as CeTZ default to it) would vanish on a dark theme: use the text colour */
+    if(!prefs.readPages&&document.documentElement.dataset.group!=="light"){
+      const ink=toHex(hx(getComputedStyle(document.documentElement).getPropertyValue("--text"))||[220,220,220]);
+      svg=svg.replace(/\b(fill|stroke)="#000(?:000)?"/gi,`$1="${ink}"`);
+    }
     holder.innerHTML=svg;
     const sv=holder.querySelector("svg");
     if(sv){sv.removeAttribute("width");sv.removeAttribute("height");}
     preview.innerHTML=diagHtml;preview.appendChild(holder);
+    if(sv&&tall)typTrim(sv);
   }else{
     const old=doc;preview.innerHTML=diagHtml||`<div class="typ-msg">Nothing to show.</div>`;
     if(old){old.classList.add("stale");preview.appendChild(old);}
   }
   previewPane.scrollTop=st;
+}
+/* cut a tall sheet off just below its end mark (see screenPrelude) */
+function typTrim(sv){
+  const mark=sv.querySelector('[fill="#fe01fd" i]');if(!mark)return;
+  const vb=(sv.getAttribute("viewBox")||"").split(/[\s,]+/).map(Number);
+  const box=sv.getBoundingClientRect(),r=mark.getBoundingClientRect();
+  if(vb.length!==4||!box.height)return;
+  const end=Math.min(vb[3],(r.bottom-box.top)*vb[3]/box.height+16);
+  mark.remove();
+  sv.setAttribute("viewBox",`${vb[0]} ${vb[1]} ${vb[2]} ${Math.max(40,end).toFixed(2)}`);
 }
 function gotoLine(line,col){
   if(!line||!activeNote())return;
@@ -3382,7 +3411,7 @@ function flushSave(){if(saveT){clearTimeout(saveT);saveT=null;persist();}}
 function updateStats(){
   const kb=(new Blob([JSON.stringify(notes)]).size/1024).toFixed(1);
   $("storeStats").textContent=`${notes.length} notes · ${folders.length} folders · ${kb} KB`;
-  $("setStats").textContent=`typst editor v1.3 · ${notes.length} notes · ${folders.length} folders · ${kb} KB text`;
+  $("setStats").textContent=`typst editor v1.4 · ${notes.length} notes · ${folders.length} folders · ${kb} KB text`;
 }
 function updateCounts(){
   const v=ta.value,w=(v.match(/\S+/g)||[]).length;
