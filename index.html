@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <!--
-  typst editor — a Typst writing console for iPad  ·  v1.4
+  typst editor — a Typst writing console for iPad  ·  v1.5
   ─────────────────────────────────────────────────────────────
   INSTALL (GitHub Pages + iPad Home Screen):
   1. Save this file as `index.html` in a GitHub repository.
@@ -735,6 +735,10 @@ html[data-group="crt"] .tk-math{color:inherit;}
 .typ-doc.flow{max-width:min(100%,1100px);}
 .typ-doc.pages{max-width:860px;filter:drop-shadow(0 6px 22px rgba(0,0,0,.28));}
 html[data-group="light"] .typ-doc.pages{filter:drop-shadow(0 4px 16px rgba(0,0,0,.12));}
+#previewPane{touch-action:pan-x pan-y;}
+#zoomBadge{position:absolute;top:10px;right:18px;z-index:5;display:inline-flex;align-items:center;gap:6px;height:26px;padding:0 10px;border-radius:13px;font-size:11px;color:var(--accent);background:var(--raised);border:1px solid var(--border);box-shadow:0 4px 14px rgba(0,0,0,.25);font-variant-numeric:tabular-nums;}
+#zoomBadge:hover{border-color:var(--accent);}
+#zoomBadge[hidden],#app:not([data-mode="read"]) #zoomBadge,#app.no-note #zoomBadge{display:none;}
 .typ-doc.stale{opacity:.45;filter:grayscale(.6);transition:opacity .2s;}
 .typ-doc a,.typ-doc .typst-link{cursor:pointer;}
 html[data-group="crt"] .typ-doc.flow{filter:drop-shadow(0 0 6px var(--sel));}
@@ -1009,7 +1013,7 @@ body.is-focus #focusExit.show{opacity:1;pointer-events:auto;}
 <div id="app" data-mode="write" class="sb-closed">
   <aside id="sidebar" aria-label="Notes and folders">
     <div class="sb-top">
-      <div class="brand"><span class="pr">❯</span>typst editor<span class="cursor">▍</span><span class="ver">v1.4</span></div>
+      <div class="brand"><span class="pr">❯</span>typst editor<span class="cursor">▍</span><span class="ver">v1.5</span></div>
       <button id="sbClose" class="ib" aria-label="Close sidebar"></button>
     </div>
     <div class="sb-tools">
@@ -1087,6 +1091,7 @@ body.is-focus #focusExit.show{opacity:1;pointer-events:auto;}
         <textarea id="ta" aria-label="Typst editor" autocorrect="off" autocapitalize="off" autocomplete="off" spellcheck="false" wrap="soft"></textarea>
       </div>
       <div id="previewPane"><article id="preview" class="md"></article></div>
+      <button id="zoomBadge" type="button" hidden aria-label="Reset zoom" title="Zoom (pinch, or shift + scroll) · tap to reset"></button>
       <div id="emptyMain">
         <div class="pr">❯</div>
         <div class="msg">no note open<span class="cursor">▍</span></div>
@@ -1242,7 +1247,7 @@ body.is-focus #focusExit.show{opacity:1;pointer-events:auto;}
     <button class="menu-row" id="setExportPDF" type="button"><span id="setPdfIco"></span><span class="mlab">Export all notes as PDF</span></button>
     <div class="pop-div"></div>
     <button class="menu-row" id="setReset" type="button"><span id="setResetIco"></span><span class="mlab">Reset preferences</span></button>
-    <div class="pop-foot" id="setStats">typst editor v1.4 · notes stored in GitHub</div>
+    <div class="pop-foot" id="setStats">typst editor v1.5 · notes stored in GitHub</div>
   </div>
 </div>
 <div id="popNote" class="pop" hidden></div>
@@ -3249,6 +3254,7 @@ function screenPrelude({tall=false}={}){
 let RENDER_SEQ=0;
 function renderPreview(){
   const n=activeNote();
+  zoomApply();
   if(!n){preview.innerHTML="";preview.dataset.id="";return;}
   if(!n.content.trim()){preview.innerHTML=`<p class="pv-empty">Nothing to typeset yet — switch to Write.</p>`;preview.dataset.id="";return;}
   const seq=++RENDER_SEQ;
@@ -3299,11 +3305,81 @@ async function typRender(n,seq){
     if(sv){sv.removeAttribute("width");sv.removeAttribute("height");}
     preview.innerHTML=diagHtml;preview.appendChild(holder);
     if(sv&&tall)typTrim(sv);
+    zoomApply(holder);
   }else{
     const old=doc;preview.innerHTML=diagHtml||`<div class="typ-msg">Nothing to show.</div>`;
     if(old){old.classList.add("stale");preview.appendChild(old);}
   }
   previewPane.scrollTop=st;
+}
+/* ---------- Zoom in Read view: pinch on a trackpad or touch screen, or shift + scroll ----------
+   The typeset document is vector, so it is laid out again at the new size and stays sharp. A zoomed
+   document scrolls sideways as well as down. Each note keeps its zoom until the app is reloaded. */
+const ZOOM=new Map(),ZOOM_MIN=.5,ZOOM_MAX=5;
+const zoomOf=()=>ZOOM.get(activeId)||1;
+function zoomApply(doc){
+  doc=doc||preview.querySelector(".typ-doc");
+  const z=zoomOf(),b=$("zoomBadge");
+  if(doc){
+    if(z===1){doc.style.width="";doc.style.maxWidth="";}
+    else{doc.style.width=z*100+"%";doc.style.maxWidth=Math.round((doc.classList.contains("pages")?860:1100)*z)+"px";}
+  }
+  b.hidden=z===1;b.innerHTML=`${Math.round(z*100)}%<span aria-hidden="true">×</span>`;
+}
+/* zoom so the point (cx,cy) on screen stays under the fingers / pointer */
+function zoomTo(z,cx,cy){
+  const doc=preview.querySelector(".typ-doc");if(!doc||!activeId)return;
+  z=Math.min(ZOOM_MAX,Math.max(ZOOM_MIN,z));if(Math.abs(z-1)<.02)z=1;
+  const R=doc.getBoundingClientRect();
+  const fx=R.width?(cx-R.left)/R.width:.5,fy=R.height?(cy-R.top)/R.height:.5;
+  if(z===1)ZOOM.delete(activeId);else ZOOM.set(activeId,z);
+  zoomApply(doc);
+  const R2=doc.getBoundingClientRect();
+  previewPane.scrollLeft+=R2.left+fx*R2.width-cx;
+  previewPane.scrollTop+=R2.top+fy*R2.height-cy;
+}
+function initZoom(){
+  const hasDoc=()=>ui.mode==="read"&&!!preview.querySelector(".typ-doc");
+  /* trackpad pinch arrives as ctrl + wheel (Chrome, Edge, Firefox); shift + wheel is the mouse way */
+  previewPane.addEventListener("wheel",e=>{
+    if((!e.ctrlKey&&!e.shiftKey)||!hasDoc())return;
+    e.preventDefault();
+    let d=e.deltaY||e.deltaX;if(e.deltaMode===1)d*=16;else if(e.deltaMode===2)d*=400;
+    d=Math.max(-120,Math.min(120,d));
+    zoomTo(zoomOf()*Math.exp(-d*(e.ctrlKey?.01:.0025)),e.clientX,e.clientY);
+  },{passive:false});
+  /* touch screens: two fingers */
+  let tp=null;
+  const dist=t=>Math.hypot(t[0].clientX-t[1].clientX,t[0].clientY-t[1].clientY);
+  previewPane.addEventListener("touchstart",e=>{
+    if(e.touches.length!==2){if(e.touches.length>2)tp=null;return;}
+    const d=dist(e.touches);if(d<8||!hasDoc())return;
+    tp={d0:d,z0:zoomOf(),id:activeId};
+  },{passive:true});
+  previewPane.addEventListener("touchmove",e=>{
+    if(!tp||e.touches.length!==2)return;
+    if(tp.id!==activeId){tp=null;return;}
+    e.preventDefault();
+    const t=e.touches;
+    zoomTo(tp.z0*dist(t)/tp.d0,(t[0].clientX+t[1].clientX)/2,(t[0].clientY+t[1].clientY)/2);
+  },{passive:false});
+  const endTouch=e=>{if(e.touches.length<2)tp=null;};
+  previewPane.addEventListener("touchend",endTouch);
+  previewPane.addEventListener("touchcancel",endTouch);
+  /* Safari sends gesture events for trackpad pinches; on iPad they come with the touches above, which win */
+  let gp=null;
+  previewPane.addEventListener("gesturestart",e=>{
+    e.preventDefault();gp=hasDoc()?{z0:zoomOf(),id:activeId}:null;
+  },{passive:false});
+  previewPane.addEventListener("gesturechange",e=>{
+    e.preventDefault();
+    if(!gp||tp||gp.id!==activeId||!e.scale)return;
+    zoomTo(gp.z0*e.scale,e.clientX,e.clientY);
+  },{passive:false});
+  previewPane.addEventListener("gestureend",e=>{e.preventDefault();gp=null;},{passive:false});
+  $("zoomBadge").addEventListener("click",()=>{
+    if(activeId)ZOOM.delete(activeId);zoomApply();previewPane.scrollLeft=0;
+  });
 }
 /* cut a tall sheet off just below its end mark (see screenPrelude) */
 function typTrim(sv){
@@ -3411,7 +3487,7 @@ function flushSave(){if(saveT){clearTimeout(saveT);saveT=null;persist();}}
 function updateStats(){
   const kb=(new Blob([JSON.stringify(notes)]).size/1024).toFixed(1);
   $("storeStats").textContent=`${notes.length} notes · ${folders.length} folders · ${kb} KB`;
-  $("setStats").textContent=`typst editor v1.4 · ${notes.length} notes · ${folders.length} folders · ${kb} KB text`;
+  $("setStats").textContent=`typst editor v1.5 · ${notes.length} notes · ${folders.length} folders · ${kb} KB text`;
 }
 function updateCounts(){
   const v=ta.value,w=(v.match(/\S+/g)||[]).length;
@@ -4511,6 +4587,7 @@ bindPdfUI();
   ta.addEventListener("click",()=>{markCurLine();updatePos();});
 
   /* preview interactions */
+  initZoom();
   previewPane.addEventListener("click",e=>{
     const d=e.target.closest(".typ-diag");
     if(d){if(d.dataset.line)gotoLine(+d.dataset.line,+d.dataset.col);return;}
