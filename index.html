@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <!--
-  typst editor — a Typst writing console for iPad  ·  v1.5
+  typst editor — a Typst writing console for iPad  ·  v1.6
   ─────────────────────────────────────────────────────────────
   INSTALL (GitHub Pages + iPad Home Screen):
   1. Save this file as `index.html` in a GitHub repository.
@@ -735,7 +735,6 @@ html[data-group="crt"] .tk-math{color:inherit;}
 .typ-doc.flow{max-width:min(100%,1100px);}
 .typ-doc.pages{max-width:860px;filter:drop-shadow(0 6px 22px rgba(0,0,0,.28));}
 html[data-group="light"] .typ-doc.pages{filter:drop-shadow(0 4px 16px rgba(0,0,0,.12));}
-#previewPane{touch-action:pan-x pan-y;}
 #zoomBadge{position:absolute;top:10px;right:18px;z-index:5;display:inline-flex;align-items:center;gap:6px;height:26px;padding:0 10px;border-radius:13px;font-size:11px;color:var(--accent);background:var(--raised);border:1px solid var(--border);box-shadow:0 4px 14px rgba(0,0,0,.25);font-variant-numeric:tabular-nums;}
 #zoomBadge:hover{border-color:var(--accent);}
 #zoomBadge[hidden],#app:not([data-mode="read"]) #zoomBadge,#app.no-note #zoomBadge{display:none;}
@@ -1013,7 +1012,7 @@ body.is-focus #focusExit.show{opacity:1;pointer-events:auto;}
 <div id="app" data-mode="write" class="sb-closed">
   <aside id="sidebar" aria-label="Notes and folders">
     <div class="sb-top">
-      <div class="brand"><span class="pr">❯</span>typst editor<span class="cursor">▍</span><span class="ver">v1.5</span></div>
+      <div class="brand"><span class="pr">❯</span>typst editor<span class="cursor">▍</span><span class="ver">v1.6</span></div>
       <button id="sbClose" class="ib" aria-label="Close sidebar"></button>
     </div>
     <div class="sb-tools">
@@ -1247,7 +1246,7 @@ body.is-focus #focusExit.show{opacity:1;pointer-events:auto;}
     <button class="menu-row" id="setExportPDF" type="button"><span id="setPdfIco"></span><span class="mlab">Export all notes as PDF</span></button>
     <div class="pop-div"></div>
     <button class="menu-row" id="setReset" type="button"><span id="setResetIco"></span><span class="mlab">Reset preferences</span></button>
-    <div class="pop-foot" id="setStats">typst editor v1.5 · notes stored in GitHub</div>
+    <div class="pop-foot" id="setStats">typst editor v1.6 · notes stored in GitHub</div>
   </div>
 </div>
 <div id="popNote" class="pop" hidden></div>
@@ -3316,6 +3315,7 @@ async function typRender(n,seq){
    The typeset document is vector, so it is laid out again at the new size and stays sharp. A zoomed
    document scrolls sideways as well as down. Each note keeps its zoom until the app is reloaded. */
 const ZOOM=new Map(),ZOOM_MIN=.5,ZOOM_MAX=5;
+let ZOOM_PT=null,ZOOM_SHIFT=false,ZOOM_OWN_SCROLL=0;
 const zoomOf=()=>ZOOM.get(activeId)||1;
 function zoomApply(doc){
   doc=doc||preview.querySelector(".typ-doc");
@@ -3328,28 +3328,61 @@ function zoomApply(doc){
 }
 /* zoom so the point (cx,cy) on screen stays under the fingers / pointer */
 function zoomTo(z,cx,cy){
-  const doc=preview.querySelector(".typ-doc");if(!doc||!activeId)return;
+  const doc=preview.querySelector(".typ-doc");if(!doc||!activeId||!isFinite(z))return;
+  /* some events (iPad gesture events) carry no position: use the pointer's last spot, else the pane's centre */
+  if(!isFinite(cx)||!isFinite(cy)){
+    const P=previewPane.getBoundingClientRect(),q=ZOOM_PT;
+    if(q&&q.x>=P.left&&q.x<=P.right&&q.y>=P.top&&q.y<=P.bottom){cx=q.x;cy=q.y;}
+    else{cx=P.left+P.width/2;cy=P.top+P.height/2;}
+  }
   z=Math.min(ZOOM_MAX,Math.max(ZOOM_MIN,z));if(Math.abs(z-1)<.02)z=1;
   const R=doc.getBoundingClientRect();
   const fx=R.width?(cx-R.left)/R.width:.5,fy=R.height?(cy-R.top)/R.height:.5;
   if(z===1)ZOOM.delete(activeId);else ZOOM.set(activeId,z);
   zoomApply(doc);
   const R2=doc.getBoundingClientRect();
-  previewPane.scrollLeft+=R2.left+fx*R2.width-cx;
-  previewPane.scrollTop+=R2.top+fy*R2.height-cy;
+  const dx=R2.left+fx*R2.width-cx,dy=R2.top+fy*R2.height-cy;
+  ZOOM_OWN_SCROLL=performance.now();
+  if(isFinite(dx))previewPane.scrollLeft+=dx;
+  if(isFinite(dy))previewPane.scrollTop+=dy;
 }
 function initZoom(){
   const hasDoc=()=>ui.mode==="read"&&!!preview.querySelector(".typ-doc");
+  let tp=null,gp=null;   /* a touch-screen pinch, a Safari gesture pinch */
+  /* Shift is tracked from the keyboard too: on iPad a trackpad scroll doesn't always say Shift is held */
+  window.addEventListener("keydown",e=>{ZOOM_SHIFT=e.key==="Shift"||e.shiftKey;},true);
+  window.addEventListener("keyup",e=>{if(e.key==="Shift")ZOOM_SHIFT=false;},true);
+  window.addEventListener("blur",()=>{ZOOM_SHIFT=false;});
+  document.addEventListener("visibilitychange",()=>{ZOOM_SHIFT=false;});
+  /* where the pointer is (iPad trackpad pointer, mouse), for zooming around it */
+  previewPane.addEventListener("pointermove",e=>{if(e.pointerType!=="touch")ZOOM_PT={x:e.clientX,y:e.clientY};},{passive:true});
+  previewPane.addEventListener("pointerleave",()=>{ZOOM_PT=null;});
   /* trackpad pinch arrives as ctrl + wheel (Chrome, Edge, Firefox); shift + wheel is the mouse way */
+  let lastWheel=0;
   previewPane.addEventListener("wheel",e=>{
-    if((!e.ctrlKey&&!e.shiftKey)||!hasDoc())return;
+    if(e.shiftKey||ZOOM_SHIFT)lastWheel=performance.now();
+    if((!e.ctrlKey&&!e.shiftKey&&!ZOOM_SHIFT)||!hasDoc())return;
     e.preventDefault();
+    if(e.ctrlKey&&gp)return;
     let d=e.deltaY||e.deltaX;if(e.deltaMode===1)d*=16;else if(e.deltaMode===2)d*=400;
     d=Math.max(-120,Math.min(120,d));
     zoomTo(zoomOf()*Math.exp(-d*(e.ctrlKey?.01:.0025)),e.clientX,e.clientY);
   },{passive:false});
+  /* Fallback for Safari on iPad when a two-finger trackpad scroll with Shift held reaches the page
+     only as scrolling (no wheel events): undo the scroll and zoom by the same amount instead */
+  let lastTop=previewPane.scrollTop,lastLeft=previewPane.scrollLeft,fb=false;
+  previewPane.addEventListener("scroll",()=>{
+    const t=previewPane.scrollTop,l=previewPane.scrollLeft,now=performance.now();
+    const dy=t-lastTop,dx=l-lastLeft;lastTop=t;lastLeft=l;
+    if(fb||!ZOOM_SHIFT||now-lastWheel<400||now-ZOOM_OWN_SCROLL<60||!hasDoc())return;
+    const d=Math.abs(dy)>=Math.abs(dx)?dy:dx;if(!d)return;
+    fb=true;
+    previewPane.scrollTop=t-dy;previewPane.scrollLeft=l-dx;
+    zoomTo(zoomOf()*Math.exp(-Math.max(-120,Math.min(120,d))*.004));
+    lastTop=previewPane.scrollTop;lastLeft=previewPane.scrollLeft;
+    fb=false;
+  },{passive:true});
   /* touch screens: two fingers */
-  let tp=null;
   const dist=t=>Math.hypot(t[0].clientX-t[1].clientX,t[0].clientY-t[1].clientY);
   previewPane.addEventListener("touchstart",e=>{
     if(e.touches.length!==2){if(e.touches.length>2)tp=null;return;}
@@ -3366,17 +3399,22 @@ function initZoom(){
   const endTouch=e=>{if(e.touches.length<2)tp=null;};
   previewPane.addEventListener("touchend",endTouch);
   previewPane.addEventListener("touchcancel",endTouch);
-  /* Safari sends gesture events for trackpad pinches; on iPad they come with the touches above, which win */
-  let gp=null;
-  previewPane.addEventListener("gesturestart",e=>{
-    e.preventDefault();gp=hasDoc()?{z0:zoomOf(),id:activeId}:null;
-  },{passive:false});
-  previewPane.addEventListener("gesturechange",e=>{
+  /* Safari (Mac and iPad trackpads, and iPad touch screens) sends gesture events for pinches. They're
+     listened for on the whole page, as iPad may aim them at the page rather than the Read pane.
+     On a touch screen the touches above win; scale is the total since the pinch started. */
+  const inRead=t=>!t||t===document||t===document.documentElement||t===document.body||previewPane.contains(t);
+  document.addEventListener("gesturestart",e=>{
+    gp=null;
+    if(ui.mode!=="read"||!inRead(e.target))return;
     e.preventDefault();
-    if(!gp||tp||gp.id!==activeId||!e.scale)return;
+    if(hasDoc())gp={z0:zoomOf(),id:activeId};
+  },{passive:false});
+  document.addEventListener("gesturechange",e=>{
+    if(!gp)return;e.preventDefault();
+    if(tp||gp.id!==activeId||!e.scale)return;
     zoomTo(gp.z0*e.scale,e.clientX,e.clientY);
   },{passive:false});
-  previewPane.addEventListener("gestureend",e=>{e.preventDefault();gp=null;},{passive:false});
+  document.addEventListener("gestureend",e=>{if(gp){e.preventDefault();gp=null;}},{passive:false});
   $("zoomBadge").addEventListener("click",()=>{
     if(activeId)ZOOM.delete(activeId);zoomApply();previewPane.scrollLeft=0;
   });
@@ -3487,7 +3525,7 @@ function flushSave(){if(saveT){clearTimeout(saveT);saveT=null;persist();}}
 function updateStats(){
   const kb=(new Blob([JSON.stringify(notes)]).size/1024).toFixed(1);
   $("storeStats").textContent=`${notes.length} notes · ${folders.length} folders · ${kb} KB`;
-  $("setStats").textContent=`typst editor v1.5 · ${notes.length} notes · ${folders.length} folders · ${kb} KB text`;
+  $("setStats").textContent=`typst editor v1.6 · ${notes.length} notes · ${folders.length} folders · ${kb} KB text`;
 }
 function updateCounts(){
   const v=ta.value,w=(v.match(/\S+/g)||[]).length;
